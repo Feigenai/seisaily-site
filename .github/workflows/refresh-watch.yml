@@ -1,0 +1,58 @@
+# Dokomatch の写真の修復（Mac で毎朝4:30に走る refresh_spot_images.sh）の見張り。
+# 毎朝10:00（日本時間）に refresh_status.json を確かめ、結果を Issue「毎日の写真の修復レポート」に
+# コメントする。GitHub がコメントのたびにメールを送るので、うまくいった日も止まった日も毎朝1通届く。
+# 異常があればこの処理自体も失敗にする（GitHub から「失敗」のメールも届く）。
+name: 写真の修復の見張り
+
+on:
+  schedule:
+    - cron: "0 1 * * *" # 10:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: refresh-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            refresh_status.json
+            .github
+          sparse-checkout-cone-mode: false
+
+      - name: 修復の報告を確かめる
+        id: check
+        run: |
+          set +e
+          python3 .github/scripts/check_refresh.py > report.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat report.md
+
+      - name: Issue にコメントする（メールで届く）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh label create refresh-report --color 0E8A16 --description "写真の修復の毎日のレポート" --force >/dev/null
+          num="$(gh issue list --label refresh-report --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -z "$num" ]; then
+            url="$(gh issue create --title "毎日の写真の修復レポート" --label refresh-report \
+              --body "Dokomatch の写真の修復が毎朝うまくいったかを、10:00 にここへコメントします（GitHub の通知メールで届きます）。")"
+            num="${url##*/}"
+          fi
+          echo "" >> report.md
+          echo "<sub>[この確認の記録](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})</sub>" >> report.md
+          gh issue comment "$num" --body-file report.md
+
+      - name: 異常があれば失敗にする
+        if: steps.check.outputs.code != '0'
+        run: exit 1
