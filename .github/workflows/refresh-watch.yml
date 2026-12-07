@@ -1,12 +1,13 @@
 # Dokomatch の写真の修復（Mac で毎朝4:30に走る refresh_spot_images.sh）の見張り。
-# 毎朝10:00（日本時間）に refresh_status.json を確かめ、結果を Issue「毎日の写真の修復レポート」に
+# 毎朝10時台（日本時間）に refresh_status.json を確かめ、結果を Issue「毎日の写真の修復レポート」に
 # コメントする。GitHub がコメントのたびにメールを送るので、うまくいった日も止まった日も毎朝1通届く。
 # 異常があればこの処理自体も失敗にする（GitHub から「失敗」のメールも届く）。
 name: 写真の修復の見張り
 
 on:
   schedule:
-    - cron: "0 1 * * *" # 10:00 JST
+    # 毎時0分は GitHub の予約実行が混んで遅れやすいので外す。遅れても判定は同じ日のうちなら変わらない（check_refresh.py）
+    - cron: "17 1 * * *" # 10:17 JST
   workflow_dispatch:
 
 permissions:
@@ -46,7 +47,7 @@ jobs:
           num="$(gh issue list --label refresh-report --state open --limit 1 --json number --jq '.[0].number // empty')"
           if [ -z "$num" ]; then
             url="$(gh issue create --title "毎日の写真の修復レポート" --label refresh-report \
-              --body "Dokomatch の写真の修復が毎朝うまくいったかを、10:00 にここへコメントします（GitHub の通知メールで届きます）。")"
+              --body "Dokomatch の写真の修復が毎朝うまくいったかを、10時ごろにここへコメントします（GitHub の通知メールで届きます）。")"
             num="${url##*/}"
           fi
           echo "" >> report.md
