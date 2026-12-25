@@ -1,6 +1,7 @@
 # Dokomatch の写真の修復（Mac で毎朝4:30に走る refresh_spot_images.sh）の見張り。
 # 毎朝10時台（日本時間）に refresh_status.json を確かめ、結果を Issue「毎日の写真の修復レポート」に
-# コメントする。GitHub がコメントのたびにメールを送るので、うまくいった日も止まった日も毎朝1通届く。
+# コメントする。あわせて、本番の seisaily.com に main の最新版が届いているかも確かめる（check_live.py）。
+# GitHub がコメントのたびにメールを送るので、うまくいった日も止まった日も毎朝1通届く。
 # 異常があればこの処理自体も失敗にする（GitHub から「失敗」のメールも届く）。
 name: 写真の修復の見張り
 
@@ -9,6 +10,10 @@ on:
     # 毎時0分は GitHub の予約実行が混んで遅れやすいので外す。遅れても判定は同じ日のうちなら変わらない（check_refresh.py）
     - cron: "17 1 * * *" # 10:17 JST
   workflow_dispatch:
+  # 見張り自体を直す PR では、確かめるところまで動かす（Issue へのコメントはしない）
+  pull_request:
+    paths:
+      - ".github/**"
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ concurrency:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40 # 本番への反映待ち（最長20分）を含む
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +43,24 @@ jobs:
           echo "code=$?" >> "$GITHUB_OUTPUT"
           cat report.md
 
+      - name: 本番に最新版が届いているかを確かめる
+        id: live
+        run: |
+          set +e
+          python3 .github/scripts/check_live.py > live.md
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          cat live.md
+          # 異常のある方を上に載せる
+          if [ "$code" != 0 ]; then
+            { cat live.md; echo; cat report.md; } > all.md
+          else
+            { cat report.md; echo; cat live.md; } > all.md
+          fi
+          mv all.md report.md
+
       - name: Issue にコメントする（メールで届く）
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -55,5 +77,5 @@ jobs:
           gh issue comment "$num" --body-file report.md
 
       - name: 異常があれば失敗にする
-        if: steps.check.outputs.code != '0'
+        if: steps.check.outputs.code != '0' || steps.live.outputs.code != '0'
         run: exit 1
